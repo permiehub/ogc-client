@@ -101,6 +101,24 @@ func PropertyLike(property, pattern string) Filter {
 	return PropertyIsLike(property, pattern)
 }
 
+// PropertyIsLikeCaseInsensitive creates a case insensitive pattern matching filter.
+func PropertyIsLikeCaseInsensitive(property, pattern string) Filter {
+	falseVal := false
+	return &likeFilter{
+		matchCase:  &falseVal,
+		property:   property,
+		pattern:    pattern,
+		wildCard:   "*",
+		singleChar: "?",
+		escapeChar: "\\",
+	}
+}
+
+// PropertyLikeCaseInsensitive is an alias for PropertyIsLikeCaseInsensitive.
+func PropertyLikeCaseInsensitive(property, pattern string) Filter {
+	return PropertyIsLikeCaseInsensitive(property, pattern)
+}
+
 // PropertyIsNull creates a null check filter.
 func PropertyIsNull(property string) Filter {
 	return &nullFilter{property: property}
@@ -237,6 +255,7 @@ func (f *comparisonFilter) ToCQL() string {
 
 // likeFilter implements pattern matching.
 type likeFilter struct {
+	matchCase  *bool
 	property   string
 	pattern    string
 	wildCard   string
@@ -245,20 +264,32 @@ type likeFilter struct {
 }
 
 func (f *likeFilter) ToXML() string {
+	propertyIsLikeAttributes := []string{
+		fmt.Sprintf(`wildCard="%s"`, f.wildCard),
+		fmt.Sprintf(`singleChar="%s"`, f.singleChar),
+		fmt.Sprintf(`escapeChar="%s"`, f.escapeChar),
+	}
+	if f.matchCase != nil {
+		propertyIsLikeAttributes = append(propertyIsLikeAttributes, fmt.Sprintf(`matchCase="%t"`, *f.matchCase))
+	}
 	return fmt.Sprintf(`<fes:Filter xmlns:fes="http://www.opengis.net/fes/2.0">
-  <fes:PropertyIsLike wildCard="%s" singleChar="%s" escapeChar="%s">
+  <fes:PropertyIsLike %s>
     <fes:ValueReference>%s</fes:ValueReference>
     <fes:Literal>%s</fes:Literal>
   </fes:PropertyIsLike>
-</fes:Filter>`, f.wildCard, f.singleChar, f.escapeChar, escapeXML(f.property), escapeXML(f.pattern))
+</fes:Filter>`, strings.Join(propertyIsLikeAttributes, " "), escapeXML(f.property), escapeXML(f.pattern))
 }
 
 func (f *likeFilter) ToCQL() string {
+	operator := "LIKE"
+	if f.matchCase != nil && *f.matchCase == false {
+		operator = "ILIKE"
+	}
 	// Convert pattern to SQL-like pattern
 	pattern := f.pattern
 	pattern = strings.ReplaceAll(pattern, "*", "%")
 	pattern = strings.ReplaceAll(pattern, "?", "_")
-	return fmt.Sprintf("%s LIKE '%s'", f.property, strings.ReplaceAll(pattern, "'", "''"))
+	return fmt.Sprintf("%s %s '%s'", f.property, operator, strings.ReplaceAll(pattern, "'", "''"))
 }
 
 // nullFilter implements null check.
